@@ -1,8 +1,17 @@
 schema: spec-driven
 
+context: |
+    * All extension console command names must use the mklowlevel: prefix (for example, mklowlevel:deleteFromDatabase).
+    * Development follows the SOLID principles.
+    * Unit tests are required; focus on testing critical logic rather than every single logic branch. A test coverage of 80% is the target.
+    * Project documentation is provided directly in the README.md file.
+      The documentation is intended for developers and must be concise and precise, avoiding narrative explanations,
+      ideally presented in a bulleted or point-form format.
+    *
+
 rules:
     proposal:
-        - Keep the total length under 200-400 words.
+        - Keep the total length under 1000 words.
         - Use concise bullet points exclusively instead of full paragraphs.
         - 'Limit content strictly to: Problem/Goal, Planned Scope, and Out-of-Scope.'
     design:
@@ -14,34 +23,3 @@ rules:
         - Use short, precise requirement statements without narrative explanations.
     tasks:
         - Limit each task to a single, actionable line.
-
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
-
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
