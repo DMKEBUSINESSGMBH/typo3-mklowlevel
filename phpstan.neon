@@ -1,0 +1,15 @@
+includes:
+    - .Build/vendor/phpstan/phpstan-phpunit/extension.neon
+
+parameters:
+    level: 8
+    phpVersion: 80200
+    tmpDir: %currentWorkingDirectory%/.Build/var/phpstan
+    paths:
+        - %currentWorkingDirectory%/Classes
+        - %currentWorkingDirectory%/Configuration
+        - %currentWorkingDirectory%/Tests
+        - %currentWorkingDirectory%/.php-cs-fixer.php
+        - %currentWorkingDirectory%/.php-cs-fixer-risky.php
+        - %currentWorkingDirectory%/phpunit-bootstrap.php
+        - %currentWorkingDirectory%/rector.php

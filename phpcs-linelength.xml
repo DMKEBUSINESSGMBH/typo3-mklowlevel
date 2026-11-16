@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<ruleset name="LineLength">
+    <description>Enforces a 120 character line length limit.</description>
+    <file>Classes</file>
+    <file>Configuration</file>
+    <file>Tests</file>
+    <file>.php-cs-fixer.php</file>
+    <file>.php-cs-fixer-risky.php</file>
+    <file>ext_emconf.php</file>
+    <file>phpunit-bootstrap.php</file>
+    <file>rector.php</file>
+    <arg name="extensions" value="php"/>
+    <exclude-pattern>*/Configuration/TCA/*</exclude-pattern>
+    <rule ref="Generic.Files.LineLength">
+        <properties>
+            <property name="lineLimit" value="120"/>
+            <property name="absoluteLineLimit" value="120"/>
+        </properties>
+    </rule>
+</ruleset>
