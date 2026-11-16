@@ -4,9 +4,6 @@ context: |
     * All extension console command names must use the mklowlevel: prefix (for example, mklowlevel:deleteFromDatabase).
     * Development follows the SOLID principles.
     * Unit tests are required; focus on testing critical logic rather than every single logic branch. A test coverage of 80% is the target.
-    * Project documentation is provided directly in the README.md file.
-      The documentation is intended for developers and must be concise and precise, avoiding narrative explanations,
-      ideally presented in a bulleted or point-form format.
     *
 
 rules:
@@ -23,3 +20,11 @@ rules:
         - Use short, precise requirement statements without narrative explanations.
     tasks:
         - Limit each task to a single, actionable line.
+operations:
+    apply:
+        guidance:
+            - Development follows the SOLID principles.
+            - |-
+                Project documentation is provided directly in the README.md file.
+                Keep the documentation concise and consistent: use uniform terminology ("Arguments" and "Options")
+                omit detailed implementation logic (defer to the specs), and document each command strictly with a brief description and a table of its arguments and options. not more.

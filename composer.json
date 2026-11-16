@@ -19,7 +19,10 @@
     "require": {
         "php": "^8.2",
         "symfony/console": "^7.4",
-        "typo3/cms-core": "^14.0"
+        "symfony/mailer": "^7.4",
+        "symfony/mime": "^7.4",
+        "typo3/cms-core": "^14.0",
+        "typo3/cms-scheduler": "^14.0"
     },
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95",

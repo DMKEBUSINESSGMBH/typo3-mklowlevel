@@ -18,7 +18,7 @@
 ## 3. Unit-test discovery and coverage reporting
 
 - [x] 3.1 Configure package-local PHPUnit discovery and bootstrap (`--list-tests` and `test:phpunit` report the empty suite without a database).
-- [x] 3.2 Document optional production coverage, its driver prerequisite and the indicative 18% goal (`test:coverage` records the empty-source limitation).
+- [x] 3.2 Document optional production coverage, its driver prerequisite and the indicative 80% goal (`test:coverage` records the empty-source limitation).
 
 ## 4. Package integration verification
 

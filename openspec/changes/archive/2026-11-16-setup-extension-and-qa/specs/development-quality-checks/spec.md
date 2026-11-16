@@ -108,7 +108,7 @@ Unit tests SHALL load the package-local autoloader and discover `Tests/Unit/` wi
 
 ### Requirement: Focused coverage reporting
 
-An optional coverage command SHALL measure only production classes when a driver is available. Tests MUST prioritize critical behavior; 18% coverage SHALL be an indicative target without a minimum gate or cap.
+An optional coverage command SHALL measure only production classes when a driver is available. Tests MUST prioritize critical behavior; 80% coverage SHALL be an indicative target without a minimum gate or cap.
 
 #### Scenario: Reporting production-code coverage
 

@@ -24,6 +24,6 @@
 
 ## 4. Integrated verification
 
-- [x] 4.1 Verify unit tests, lint and quality checks on the supported PHP target (critical behavior and optional coverage reviewed against the indicative 18% goal).
+- [x] 4.1 Verify unit tests, lint and quality checks on the supported PHP target (critical behavior and optional coverage reviewed against the indicative 80% goal).
 - [x] 4.2 Verify command discovery/help in an isolated installation or bootstrap (registration evidence or environment limits recorded without live-site changes).
 - [x] 4.3 Rename the command to `mklowlevel:deleteFromDatabase`, document the extension-prefix rule and verify tests, help and discovery.

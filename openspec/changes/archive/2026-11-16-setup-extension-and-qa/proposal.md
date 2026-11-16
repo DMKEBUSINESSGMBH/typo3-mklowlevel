@@ -13,7 +13,7 @@
 - New capability `development-quality-checks`: PHP CS Fixer normal/risky, PHPCS line length, PHPMD, PHPStan, PHPUnit, Rector and TYPO3 Rector.
 - PHP syntax checks with Parallel Lint and YAML syntax checks with TYPO3 `lint:yaml`.
 - Separate reporting and fixing scripts, grouped as `lint`, `test` and `fix`; `runqa` executes `fix → lint → test`.
-- Empty initial unit suite, optional coverage and critical-logic testing with an indicative 18% target.
+- Empty initial unit suite, optional coverage and critical-logic testing with an indicative 80% target.
 - Installation, command and verification documentation in `README.md`.
 
 ## Out-of-Scope

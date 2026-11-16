@@ -5,70 +5,50 @@
 ## Requirements
 
 - TYPO3 CMS 14 (`^14.0`)
+- TYPO3 Scheduler (`^14.0`)
 - PHP `^8.2`, including required PHP extensions
 
 ## mklowlevel:deleteFromDatabase
 
-- Execution directory: TYPO3 installation root
-
-```bash
-vendor/bin/typo3 mklowlevel:deleteFromDatabase <table> '<where>' [--connection=NAME] [--mode=soft]
-vendor/bin/typo3 help mklowlevel:deleteFromDatabase
-```
+Disables, marks as deleted or permanently deletes database records matching an SQL condition.
 
 ### Arguments
 
 | Argument | Description |
 | --- | --- |
-| `table` | Database table name; required, nonblank |
-| `where` | Raw SQL condition; required, nonblank, quoted for the shell |
+| `table` | Required database table name |
+| `where` | Required SQL condition; quote for the shell |
 
 ### Options
 
-| Option | Default | Behavior |
+| Option | Default | Description |
 | --- | --- | --- |
-| `--connection=NAME` | PHP `null` | Omitted: table mapping or `Default`; supplied: named connection |
+| `--connection=NAME` | PHP `null` | Database connection; omitted: TYPO3 table mapping or `Default` |
 | `--mode=MODE` | `soft` | `disable`, `soft`, `hard` |
 
-- Both options require a value when supplied.
-- Explicit connection: overrides table mapping; unknown or blank names fail.
-- `--connection=null`: selects the connection literally named `null`.
+## mklowlevel:taskFailDetection
 
-### Modes
+Reports failed Scheduler tasks by plain-text email, including task identifiers and error messages.
 
-| Mode | Operation |
+### Arguments
+
+| Argument | Description |
 | --- | --- |
-| `disable` | Set TCA `ctrl.enablecolumns.disabled` field to integer `1` |
-| `soft` | Set TCA `ctrl.delete` field to integer `1` |
-| `hard` | DELETE matching records; TCA optional |
+| `receiver` | Required recipient email address |
 
-- Update fields: configured TCA names, including custom names.
-- Missing or unusable TCA flag: exception before writing; no fallback field.
+### Options
 
-### SQL behavior
+| Option | Default | Description |
+| --- | --- | --- |
+| `--remember-after=SECONDS` | `3600` | Reminder interval in seconds; nonnegative integer |
 
-- `where`: passed verbatim in the selected connection's SQL dialect.
-- Table and flag identifiers: quoted; flag value: bound as integer `1`.
-- No added visibility, deletion, language, workspace or page filters.
-- Matching hidden and deleted records: included. `1 = 1`: all rows.
-- One direct UPDATE or DELETE per invocation.
-- No DataHandler processing, relation cleanup, cache clearing or confirmation.
+## Development
 
-### Result
+This Extension is developed with [OpenSpec](https://openspec.dev/), 
+with help of [TYPO3 Dev Companion](https://typo3.github.io/dev-companion/).
 
-- Success: exit `0`, output `Affected rows: N`; zero affected rows accepted.
-- Row count: database-driver result; updates may count changed rather than matched rows.
-- Invalid input, configuration or SQL: nonzero exit, exception message.
+Ensure that you have set up both tools in the project. 
+With OpenSpec, changes must be integrated by following the same five steps each time.
+See [The loop at a glance](https://openspec.dev/docs/quickstart#the-loop-at-a-glance).
 
-### Examples
-
-```bash
-# Soft delete; mapped connection
-vendor/bin/typo3 mklowlevel:deleteFromDatabase tt_content 'pid = 42'
-
-# Disable; explicit connection
-vendor/bin/typo3 mklowlevel:deleteFromDatabase tt_content 'pid = 42' --connection=Reporting --mode=disable
-
-# Hard delete; TCA optional
-vendor/bin/typo3 mklowlevel:deleteFromDatabase tx_example_log 'created_at < 1700000000' --mode=hard
-```
+To run the quality assurance tools, call `c runqa`.
