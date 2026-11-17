@@ -13,6 +13,7 @@ declare(strict_types=1);
  * It is proprietary, do not copy this script!
  */
 
+use Rector\CodingStyle\Rector\Catch_\CatchExceptionNameMatchingTypeRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\PostRector\Rector\NameImportingPostRector;
 use Rector\ValueObject\PhpVersion;
@@ -95,6 +96,9 @@ $configBuilder = Rector\Config\RectorConfig::configure()
 
         // makes double-quoted strings, we don't want this at the moment.
         SimplifyQuoteEscapeRector::class,
+
+        // renames catch variables after the exception type, we use $exception.
+        CatchExceptionNameMatchingTypeRector::class,
     ]);
 
 return $configBuilder;

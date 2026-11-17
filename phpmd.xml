@@ -120,7 +120,7 @@
     <rule ref="rulesets/naming.xml/ShortVariable">
         <properties>
             <property name="minimum" value="4"/>
-            <property name="exceptions" value="uid,pid,ref,key,url,num,row,uri"/>
+            <property name="exceptions" value="uid,pid,ref,key,url,num,row,uri,now"/>
         </properties>
     </rule>
     <rule ref="rulesets/naming.xml/LongVariable">
@@ -131,7 +131,7 @@
     <rule ref="rulesets/naming.xml/ShortMethodName">
         <properties>
             <property name="minimum" value="5"/>
-            <property name="exceptions" value="init,main,log,map"/>
+            <property name="exceptions" value="init,main,log,map,now"/>
         </properties>
     </rule>
     <rule ref="rulesets/naming.xml/ConstructorWithNameAsEnclosingClass" />

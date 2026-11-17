@@ -1,30 +1,34 @@
 schema: spec-driven
 
 context: |
-    * All extension console command names must use the mklowlevel: prefix (for example, mklowlevel:deleteFromDatabase).
-    * Development follows the SOLID principles.
-    * Unit tests are required; focus on testing critical logic rather than every single logic branch. A test coverage of 80% is the target.
-    *
+    * Follow SOLID and the project development rules.
+      Before planning, implementing, or reviewing code,
+      explicitly read every `openspec/rules/*.md` file relative to the repository root
+      and apply the relevant rules.
+    * Rule statements are requirements;
+      examples illustrate them without prescribing class structures or dependencies.
+      Report unresolved conflicts rather than silently relaxing a rule.
+    * Developer-facing extension documentation belongs in README.md.
+      Within each command section, use only a brief description
+      and consistent Arguments and Options tables, including option defaults.
+      Keep detailed behavior in the specs.
 
 rules:
     proposal:
         - Keep the total length under 1000 words.
-        - Use concise bullet points exclusively instead of full paragraphs.
-        - 'Limit content strictly to: Problem/Goal, Planned Scope, and Out-of-Scope.'
+        - Use concise bullet points for section content instead of full paragraphs.
+        - Retain the active schema's required headings and capability inventory; cover the problem/goal, planned scope, exclusions, and impact within those sections.
     design:
-        - Skip design.md completely for minor changes, bug fixes, or pure UI tweaks.
+        - Omit design.md only when none of the active schema's design criteria apply; evaluate architectural impact even for small changes and bug fixes.
         - When required, use only bullet points, minimal code snippets, or compact tables.
         - Do not repeat context, motivation, or scope from proposal.md.
         - Document only actual architectural decisions, data model updates, or API changes.
     specs:
-        - Use short, precise requirement statements without narrative explanations.
+        - Use short, precise requirement statements without narrative explanations; preserve the schema's required requirement and scenario structure.
     tasks:
-        - Limit each task to a single, actionable line.
+        - Limit each tracked task to a single, actionable checkbox line, including how completion is verified.
 operations:
     apply:
         guidance:
-            - Development follows the SOLID principles.
-            - |-
-                Project documentation is provided directly in the README.md file.
-                Keep the documentation concise and consistent: use uniform terminology ("Arguments" and "Options")
-                omit detailed implementation logic (defer to the specs), and document each command strictly with a brief description and a table of its arguments and options. not more.
+            - Keep focused tests and documentation with the implementation steps they cover.
+            - Preserve documented CLI and Scheduler contracts unless the change explicitly modifies them; keep adjacent cleanups within the change's scope.
