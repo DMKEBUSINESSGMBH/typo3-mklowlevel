@@ -26,7 +26,7 @@ shape.
 | Application service        | Business purpose + `Service`  | `ExpirationService`                                                  |
 | Input / result DTO         | Purpose noun                  | `ExpirationReport`                                                   |
 | Interface                  | Role + `Interface`            | `ExpirationNoticeSenderInterface`                                    |
-| Adapter                    | Technology + interface role   | `QueryBuilderSubscriptionRepository`, `MailerExpirationNoticeSender` |
+| Adapter                    | Technology + interface role   | `DatabaseSubscriptionRepository`, `MailerExpirationNoticeSender`     |
 | Mapper                     | Source + `Mapper`             | `SubscriptionRowMapper`                                              |
 | Exception                  | What went wrong + `Exception` | `SubscriptionNotActiveException`                                     |
 | Entry point                | Operation + mechanism         | `ExpireSubscriptionsCommand`, `ExpireSubscriptionsOnLogoutListener`  |

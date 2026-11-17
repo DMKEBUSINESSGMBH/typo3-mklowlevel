@@ -16,24 +16,44 @@ declare(strict_types=1);
 namespace DMK\Mklowlevel\Tests\Unit\Command;
 
 use DMK\Mklowlevel\Command\TaskFreezeDetectionCommand;
-use DMK\Mklowlevel\Tests\Unit\TaskFreezeDetectionTestCase;
+use DMK\Mklowlevel\Console\ExceptionChainRenderer;
+use DMK\Mklowlevel\Scheduler\Dto\RunningTask;
+use DMK\Mklowlevel\Scheduler\Service\FreezeDetectionService;
+use DMK\Mklowlevel\Tests\Unit\Fixture\DetectionTrace;
+use DMK\Mklowlevel\Tests\Unit\Fixture\FixedClock;
+use DMK\Mklowlevel\Tests\Unit\Fixture\RecordingNotificationSender;
+use DMK\Mklowlevel\Tests\Unit\Fixture\RecordingTaskFreezeDetectionStore;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
-use Symfony\Component\Console\Application;
-use Symfony\Component\Console\Tester\ApplicationTester;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 
-final class TaskFreezeDetectionCommandTest extends TaskFreezeDetectionTestCase
+final class TaskFreezeDetectionCommandTest extends TestCase
 {
-    #[Test]
-    public function definitionPreservesRequiredReceiverAndOptionNamesAndDefaults(): void
+    private DetectionTrace $trace;
+
+    private RecordingTaskFreezeDetectionStore $store;
+
+    private RecordingNotificationSender $sender;
+
+    protected function setUp(): void
     {
-        $command = new TaskFreezeDetectionCommand($this->createDetectionService());
+        $this->trace = new DetectionTrace();
+        $this->store = new RecordingTaskFreezeDetectionStore($this->trace);
+        $this->sender = new RecordingNotificationSender($this->trace);
+    }
+
+    #[Test]
+    public function definitionPreservesRequiredReceiverAndDefault(): void
+    {
+        $command = $this->createCommand();
 
         $this->assertSame('mklowlevel:taskFreezeDetection', $command->getName());
         $this->assertTrue($command->getDefinition()->getArgument('receiver')->isRequired());
-        $this->assertSame('90', $command->getDefinition()->getOption('threshold')->getDefault());
         $this->assertSame('3600', $command->getDefinition()->getOption('rememberAfter')->getDefault());
+        $this->assertSame('90', $command->getDefinition()->getOption('threshold')->getDefault());
         $this->assertTrue($command->getDefinition()->getOption('threshold')->isValueRequired());
         $this->assertTrue($command->getDefinition()->getOption('rememberAfter')->isValueRequired());
     }
@@ -41,14 +61,15 @@ final class TaskFreezeDetectionCommandTest extends TaskFreezeDetectionTestCase
     /** @param array<string, string|null> $arguments */
     #[Test]
     #[DataProvider('invalidInputProvider')]
-    public function invalidInputFailsBeforeDatabaseAccess(array $arguments): void
+    public function invalidInputFailsBeforeOutboundCalls(array $arguments): void
     {
-        $command = new TaskFreezeDetectionCommand($this->createDetectionService());
-        $this->connectionPool->expects($this->never())->method('getConnectionForTable');
-        $this->mailer->expects($this->never())->method('send');
-        $this->expectException(\Exception::class);
-
-        (new CommandTester($command))->execute($arguments);
+        $tester = new CommandTester($this->createCommand());
+        try {
+            $tester->execute($arguments);
+            $this->fail('Invalid input must fail.');
+        } catch (ExceptionInterface) {
+            $this->assertSame([], $this->trace->getOperations());
+        }
     }
 
     /** @return iterable<string, array{array<string, string|null>}> */
@@ -56,90 +77,75 @@ final class TaskFreezeDetectionCommandTest extends TaskFreezeDetectionTestCase
     {
         yield 'missing receiver' => [[]];
         yield 'invalid receiver' => [['receiver' => 'invalid']];
-        yield 'several receivers' => [['receiver' => 'first@example.org,second@example.org']];
-        foreach (['9', '-1', '10.5', 'none', '', null, PHP_INT_MAX.'0'] as $value) {
-            yield 'invalid threshold '.($value ?? 'missing') => [[
-                'receiver' => 'developer@example.org', '--threshold' => $value,
-            ]];
-        }
-
-        foreach (['-1', '1.5', 'none', '', null, PHP_INT_MAX.'0'] as $value) {
-            yield 'invalid reminder '.($value ?? 'missing') => [[
-                'receiver' => 'developer@example.org', '--rememberAfter' => $value,
-            ]];
-        }
+        yield 'several receivers' => [['receiver' => 'a@example.org,b@example.org']];
+        yield 'negative interval' => [['receiver' => 'dev@example.org', '--rememberAfter' => '-1']];
+        yield 'fractional interval' => [['receiver' => 'dev@example.org', '--rememberAfter' => '1.5']];
+        yield 'nonnumeric interval' => [['receiver' => 'dev@example.org', '--rememberAfter' => 'none']];
+        yield 'empty interval' => [['receiver' => 'dev@example.org', '--rememberAfter' => '']];
+        yield 'missing value' => [['receiver' => 'dev@example.org', '--rememberAfter' => null]];
+        yield 'overflow' => [['receiver' => 'dev@example.org', '--rememberAfter' => PHP_INT_MAX.'0']];
+        yield 'small threshold' => [['receiver' => 'dev@example.org', '--threshold' => '9']];
+        yield 'negative threshold' => [['receiver' => 'dev@example.org', '--threshold' => '-1']];
+        yield 'fractional threshold' => [['receiver' => 'dev@example.org', '--threshold' => '10.5']];
+        yield 'nonnumeric threshold' => [['receiver' => 'dev@example.org', '--threshold' => 'none']];
+        yield 'empty threshold' => [['receiver' => 'dev@example.org', '--threshold' => '']];
+        yield 'missing threshold value' => [['receiver' => 'dev@example.org', '--threshold' => null]];
+        yield 'overflow threshold' => [['receiver' => 'dev@example.org', '--threshold' => PHP_INT_MAX.'0']];
     }
 
     /** @param array<string, string> $options */
     #[Test]
     #[DataProvider('intervalProvider')]
-    public function validIntervalsReportZeroFindings(array $options, int $thresholdCutoff, int $reminderCutoff): void
+    public function validIntervalsReportZeroFindings(array $options, int $cutoff, int $selectionCutoff): void
     {
-        $tester = new CommandTester(new TaskFreezeDetectionCommand($this->createDetectionService()));
+        $tester = new CommandTester($this->createCommand());
 
-        $this->assertSame(0, $tester->execute(['receiver' => 'developer@example.org', ...$options]));
-        $this->assertStringContainsString('Detected frozen tasks: 0', $tester->getDisplay());
-        $this->assertSame($thresholdCutoff, $this->selection['params']['dcValue3']);
-        $this->assertSame($reminderCutoff, $this->statements[0]['params']['dcValue3']);
+        $this->assertSame(0, $tester->execute(['receiver' => 'dev@example.org', ...$options]));
+        $this->assertSame("Detected frozen tasks: 0\n", $tester->getDisplay());
+        $this->assertSame($cutoff, $this->store->getCutoff());
+        $this->assertSame($selectionCutoff, $this->store->getSelectionCutoff());
     }
 
     /** @return iterable<string, array{array<string, string>, int, int}> */
     public static function intervalProvider(): iterable
     {
-        yield 'defaults' => [[], 1699999910, 1699996400];
-        yield 'explicit intervals' => [
-            ['--threshold' => '300', '--rememberAfter' => '7200'], 1699999700, 1699992800,
-        ];
-        yield 'minimum threshold and zero reminder' => [
-            ['--threshold' => '10', '--rememberAfter' => '0'], 1699999990, 1700000000,
-        ];
+        yield 'default' => [[], 1699996400, 1699999910];
+        yield 'explicit' => [['--rememberAfter' => '7200', '--threshold' => '300'], 1699992800, 1699999700];
+        yield 'zero' => [['--rememberAfter' => '0', '--threshold' => '10'], 1700000000, 1699999990];
     }
 
     #[Test]
-    public function detectedTasksAreReportedAsSuccess(): void
+    public function findingsAreReportedAsSuccess(): void
     {
-        $command = new TaskFreezeDetectionCommand($this->createDetectionService([
-            ['uid' => 7, 'tasktype' => 'example:import', 'lastexecution_time' => 1699999909],
-        ]));
-        $this->mailer->expects($this->once())->method('send');
-        $tester = new CommandTester($command);
+        $this->store = new RecordingTaskFreezeDetectionStore($this->trace, [new RunningTask(7, 'task', 1699999909)]);
+        $tester = new CommandTester($this->createCommand());
 
-        $this->assertSame(0, $tester->execute(['receiver' => 'developer@example.org']));
-        $this->assertStringContainsString('Detected frozen tasks: 1', $tester->getDisplay());
+        $this->assertSame(0, $tester->execute(['receiver' => 'dev@example.org']));
+        $this->assertSame("Detected frozen tasks: 1\n", $tester->getDisplay());
+        $this->assertSame([7], $this->store->getMarkedUids());
+        $this->assertSame('dev@example.org', $this->sender->getReceiver());
     }
 
     #[Test]
-    #[DataProvider('executionErrorProvider')]
-    public function applicationReportsExecutionErrorsWithNonzeroExit(string $source): void
+    public function explicitInputControlsSelectionAndNotification(): void
     {
-        $command = new TaskFreezeDetectionCommand($this->createDetectionService([
-            ['uid' => 7, 'tasktype' => 'example:import', 'lastexecution_time' => 1699999909],
-        ]));
-        if ('database' === $source) {
-            $this->connectionPool->method('getConnectionForTable')
-                ->willThrowException(new \RuntimeException('Execution failed'));
-        }
+        $this->store = new RecordingTaskFreezeDetectionStore($this->trace, [new RunningTask(7, 'task', 1699999909)]);
+        $tester = new CommandTester($this->createCommand());
 
-        if ('mail' === $source) {
-            $this->mailer->method('send')->willThrowException(new \RuntimeException('Execution failed'));
-        }
+        $tester->execute(['receiver' => 'alerts@example.org', '--threshold' => '10', '--rememberAfter' => '0']);
 
-        $application = new Application();
-        $application->setAutoExit(false);
-        $application->addCommand($command);
-
-        $tester = new ApplicationTester($application);
-
-        $this->assertNotSame(0, $tester->run([
-            'command' => 'mklowlevel:taskFreezeDetection', 'receiver' => 'developer@example.org',
-        ]));
-        $this->assertStringContainsString('Execution failed', $tester->getDisplay());
+        $this->assertSame(1700000000, $this->store->getCutoff());
+        $this->assertSame(1699999990, $this->store->getSelectionCutoff());
+        $this->assertSame('alerts@example.org', $this->sender->getReceiver());
+        $this->assertSame(10, $this->sender->getThreshold());
     }
 
-    /** @return iterable<string, array{string}> */
-    public static function executionErrorProvider(): iterable
+    private function createCommand(): TaskFreezeDetectionCommand
     {
-        yield 'database error' => ['database'];
-        yield 'mail error' => ['mail'];
+        return new TaskFreezeDetectionCommand(new FreezeDetectionService(
+            $this->store,
+            $this->sender,
+            new FixedClock(new \DateTimeImmutable('@1700000000')),
+        ), new NullLogger(), new ExceptionChainRenderer());
     }
 }

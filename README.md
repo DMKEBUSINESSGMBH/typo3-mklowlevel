@@ -4,9 +4,14 @@
 
 ## Requirements
 
-- TYPO3 CMS 14 (`^14.0`)
-- TYPO3 Scheduler (`^14.0`)
+- TYPO3 CMS 14.3.6 or newer 14.x (`^14.3.6`)
+- TYPO3 Scheduler (`^14.3.6`)
 - PHP `^8.2`, including required PHP extensions
+
+TYPO3 14.3.6 is the first release that provides
+`TYPO3\CMS\Core\Clock\RequestClock`. The Scheduler detection commands use
+this PSR-20 clock so that one run reads a single, consistent timestamp taken
+at process start.
 
 ## mklowlevel:deleteFromDatabase
 
@@ -61,11 +66,59 @@ Reports possibly frozen Scheduler tasks by plain-text email.
 
 ## Development
 
-This Extension is developed with [OpenSpec](https://openspec.dev/), 
+This Extension is developed with [OpenSpec](https://openspec.dev/),
 with help of [TYPO3 Dev Companion](https://typo3.github.io/dev-companion/).
 
-Ensure that you have set up both tools in the project. 
+Ensure that you have set up both tools in the project.
+
 With OpenSpec, changes must be integrated by following the same five steps each time.
 See [The loop at a glance](https://openspec.dev/docs/quickstart#the-loop-at-a-glance).
 
 To run the quality assurance tools, call `c runqa`.
+
+
+### Application services
+
+`Database\Service\RecordDeletionService` replaces
+`Service\DeleteFromDatabaseService`. Its `execute()` takes one immutable
+`Database\Dto\DeletionRequest` containing `table`, `where`, `connectionName`
+and `mode`. The latter two default to PHP `null` and
+`Database\Enum\DeleteMode::Soft`.
+Read the affected count from `Database\Dto\DeletionResult::getAffectedRows()`.
+Persistence and TCA access are injected through `RecordWriterInterface` and
+`DeletionFieldProviderInterface`, with explicit aliases in
+`Configuration/Services.yaml`.
+
+Scheduler detection uses immutable `Scheduler\Dto\DetectionResult` objects.
+Each result contains the run timestamp and a list of task entries:
+`FailedTask` (UID, identifier, message) or `RunningTask` (UID, identifier,
+last start). Its count and UID getters derive their values from that list.
+A detector passes the same result instance to its notification sender and
+returns it to its command after marker updates succeed.
+
+`Scheduler\Service\FailureDetectionService` replaces
+`Service\TaskFailDetectionService`. Its `execute()` takes one
+`Scheduler\Dto\FailureDetectionRequest` containing `receiver` and
+`rememberAfter` (default `3600`). It orchestrates failure detection through
+`TaskFailureDetectionStoreInterface`, `FailureNotificationSenderInterface` and a
+PSR-20 clock. Both detector services receive TYPO3's `RequestClock`, which
+replaces the former Context date aspect lookup with the same process start
+time. Commands log expected application errors once. Their console output
+and log message include the message of every underlying cause, rendered by
+`Console\ExceptionChainRenderer`.
+
+`Scheduler\Service\FreezeDetectionService` replaces
+`Service\TaskFreezeDetectionService` and uses `TaskFreezeDetectionStoreInterface`.
+Its `execute()` takes one `Scheduler\Dto\FreezeDetectionRequest` containing
+`receiver`, `threshold` (default `90`) and `rememberAfter` (default `3600`).
+Its selection returns `RunningTask` read DTOs, which it passes with the
+threshold to `FreezeNotificationSenderInterface`.
+`Mail\MailerFailureNotificationSender` and
+`Mail\MailerFreezeNotificationSender` replace the former
+`Service\SchedulerTaskNotificationService`. They own the existing subjects;
+`NotificationTextRenderer` formats the entries for the TYPO3 mail transport.
+
+Commands validate and convert their arguments and options before constructing
+the input DTOs. DTO fields retain scalar types or the `DeleteMode` enum, which
+moved from `Enum\DeleteMode` to `Database\Enum\DeleteMode`. All input DTOs
+are immutable and expose their fields through getters.

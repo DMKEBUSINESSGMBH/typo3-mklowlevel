@@ -6,3 +6,35 @@ services:
 
   DMK\Mklowlevel\:
     resource: '../Classes/'
+    exclude:
+      - '../Classes/Database/Dto/'
+      - '../Classes/Database/Enum/'
+      - '../Classes/Database/Exception/'
+      - '../Classes/Scheduler/Dto/'
+      - '../Classes/Scheduler/Exception/'
+
+  DMK\Mklowlevel\Database\Service\RecordWriterInterface:
+    alias: DMK\Mklowlevel\Persistence\DatabaseRecordWriter
+
+  DMK\Mklowlevel\Database\Service\DeletionFieldProviderInterface:
+    alias: DMK\Mklowlevel\Configuration\TcaDeletionFieldProvider
+
+  DMK\Mklowlevel\Scheduler\Service\FailureNotificationSenderInterface:
+    alias: DMK\Mklowlevel\Mail\MailerFailureNotificationSender
+
+  DMK\Mklowlevel\Scheduler\Service\FreezeNotificationSenderInterface:
+    alias: DMK\Mklowlevel\Mail\MailerFreezeNotificationSender
+
+  DMK\Mklowlevel\Scheduler\Service\TaskFailureDetectionStoreInterface:
+    alias: DMK\Mklowlevel\Persistence\DatabaseTaskFailureDetectionStore
+
+  DMK\Mklowlevel\Scheduler\Service\TaskFreezeDetectionStoreInterface:
+    alias: DMK\Mklowlevel\Persistence\DatabaseTaskFreezeDetectionStore
+
+  DMK\Mklowlevel\Scheduler\Service\FailureDetectionService:
+    arguments:
+      $clock: '@TYPO3\CMS\Core\Clock\RequestClock'
+
+  DMK\Mklowlevel\Scheduler\Service\FreezeDetectionService:
+    arguments:
+      $clock: '@TYPO3\CMS\Core\Clock\RequestClock'

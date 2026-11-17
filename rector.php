@@ -16,6 +16,7 @@ declare(strict_types=1);
 use Rector\CodingStyle\Rector\Catch_\CatchExceptionNameMatchingTypeRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\PostRector\Rector\NameImportingPostRector;
+use Rector\Renaming\Rector\ClassConstFetch\RenameClassConstFetchRector;
 use Rector\ValueObject\PhpVersion;
 use Ssch\TYPO3Rector\CodeQuality\General\ConvertImplicitVariablesToExplicitGlobalsRector;
 use Ssch\TYPO3Rector\CodeQuality\General\RemoveTypo3VersionChecksRector;
@@ -99,6 +100,14 @@ $configBuilder = Rector\Config\RectorConfig::configure()
 
         // renames catch variables after the exception type, we use $exception.
         CatchExceptionNameMatchingTypeRector::class,
+
+        // Keep the supported Connection::PARAM_* types required by our rules.
+        RenameClassConstFetchRector::class => [
+            __DIR__.'/Classes/Persistence/DatabaseTaskFailureDetectionStore.php',
+            __DIR__.'/Classes/Persistence/DatabaseTaskFreezeDetectionStore.php',
+            __DIR__.'/Tests/Unit/Persistence/DatabaseTaskFailureDetectionStoreTest.php',
+            __DIR__.'/Tests/Unit/Persistence/DatabaseTaskFreezeDetectionStoreTest.php',
+        ],
     ]);
 
 return $configBuilder;

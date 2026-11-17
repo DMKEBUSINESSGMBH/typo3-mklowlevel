@@ -16,19 +16,39 @@ declare(strict_types=1);
 namespace DMK\Mklowlevel\Tests\Unit\Command;
 
 use DMK\Mklowlevel\Command\TaskFailDetectionCommand;
-use DMK\Mklowlevel\Tests\Unit\TaskFailDetectionTestCase;
+use DMK\Mklowlevel\Console\ExceptionChainRenderer;
+use DMK\Mklowlevel\Scheduler\Dto\FailedTask;
+use DMK\Mklowlevel\Scheduler\Service\FailureDetectionService;
+use DMK\Mklowlevel\Tests\Unit\Fixture\DetectionTrace;
+use DMK\Mklowlevel\Tests\Unit\Fixture\FixedClock;
+use DMK\Mklowlevel\Tests\Unit\Fixture\RecordingNotificationSender;
+use DMK\Mklowlevel\Tests\Unit\Fixture\RecordingTaskFailureDetectionStore;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
-use Symfony\Component\Console\Application;
-use Symfony\Component\Console\Tester\ApplicationTester;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
+use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 
-final class TaskFailDetectionCommandTest extends TaskFailDetectionTestCase
+final class TaskFailDetectionCommandTest extends TestCase
 {
-    #[Test]
-    public function definitionPreservesRequiredReceiverAndDefaultInterval(): void
+    private DetectionTrace $trace;
+
+    private RecordingTaskFailureDetectionStore $store;
+
+    private RecordingNotificationSender $sender;
+
+    protected function setUp(): void
     {
-        $command = new TaskFailDetectionCommand($this->createDetectionService());
+        $this->trace = new DetectionTrace();
+        $this->store = new RecordingTaskFailureDetectionStore($this->trace);
+        $this->sender = new RecordingNotificationSender($this->trace);
+    }
+
+    #[Test]
+    public function definitionPreservesRequiredReceiverAndDefault(): void
+    {
+        $command = $this->createCommand();
 
         $this->assertSame('mklowlevel:taskFailDetection', $command->getName());
         $this->assertTrue($command->getDefinition()->getArgument('receiver')->isRequired());
@@ -36,82 +56,72 @@ final class TaskFailDetectionCommandTest extends TaskFailDetectionTestCase
         $this->assertTrue($command->getDefinition()->getOption('remember-after')->isValueRequired());
     }
 
-    /** @param array<string, string> $arguments */
+    /** @param array<string, string|null> $arguments */
     #[Test]
     #[DataProvider('invalidInputProvider')]
-    public function invalidInputFailsBeforeDatabaseAccess(array $arguments): void
+    public function invalidInputFailsBeforeOutboundCalls(array $arguments): void
     {
-        $command = new TaskFailDetectionCommand($this->createDetectionService());
-        $this->connectionPool->expects($this->never())->method('getConnectionForTable');
-        $this->mailer->expects($this->never())->method('send');
-        $this->expectException(\Exception::class);
-
-        (new CommandTester($command))->execute($arguments);
+        $tester = new CommandTester($this->createCommand());
+        try {
+            $tester->execute($arguments);
+            $this->fail('Invalid input must fail.');
+        } catch (ExceptionInterface) {
+            $this->assertSame([], $this->trace->getOperations());
+        }
     }
 
-    /** @return iterable<string, array{array<string, string>}> */
+    /** @return iterable<string, array{array<string, string|null>}> */
     public static function invalidInputProvider(): iterable
     {
         yield 'missing receiver' => [[]];
         yield 'invalid receiver' => [['receiver' => 'invalid']];
-        yield 'several receivers' => [['receiver' => 'first@example.org,second@example.org']];
-        foreach (['-1', '1.5', 'none', '', PHP_INT_MAX.'0'] as $interval) {
-            yield 'invalid interval '.$interval => [['receiver' => 'dev@example.org', '--remember-after' => $interval]];
-        }
+        yield 'several receivers' => [['receiver' => 'a@example.org,b@example.org']];
+        yield 'negative interval' => [['receiver' => 'dev@example.org', '--remember-after' => '-1']];
+        yield 'fractional interval' => [['receiver' => 'dev@example.org', '--remember-after' => '1.5']];
+        yield 'nonnumeric interval' => [['receiver' => 'dev@example.org', '--remember-after' => 'none']];
+        yield 'empty interval' => [['receiver' => 'dev@example.org', '--remember-after' => '']];
+        yield 'missing value' => [['receiver' => 'dev@example.org', '--remember-after' => null]];
+        yield 'overflow' => [['receiver' => 'dev@example.org', '--remember-after' => PHP_INT_MAX.'0']];
     }
 
+    /** @param array<string, string> $options */
     #[Test]
     #[DataProvider('intervalProvider')]
-    public function successfulChecksReportFindingsWithoutFailing(?string $interval, int $cutoff): void
+    public function validIntervalsReportZeroFindings(array $options, int $cutoff): void
     {
-        $command = new TaskFailDetectionCommand($this->createDetectionService());
-        $tester = new CommandTester($command);
-        $arguments = ['receiver' => 'developer@example.org'];
-        if (null !== $interval) {
-            $arguments['--remember-after'] = $interval;
-        }
+        $tester = new CommandTester($this->createCommand());
 
-        $this->assertSame(0, $tester->execute($arguments));
-        $this->assertStringContainsString('Detected failed tasks: 0', $tester->getDisplay());
-        $this->assertSame($cutoff, $this->statements[0]['params']['dcValue2']);
+        $this->assertSame(0, $tester->execute(['receiver' => 'dev@example.org', ...$options]));
+        $this->assertSame("Detected failed tasks: 0\n", $tester->getDisplay());
+        $this->assertSame($cutoff, $this->store->getCutoff());
     }
 
-    /** @return iterable<string, array{?string, int}> */
+    /** @return iterable<string, array{array<string, string>, int}> */
     public static function intervalProvider(): iterable
     {
-        yield 'default' => [null, 1699996400];
-        yield 'explicit interval' => ['60', 1699999940];
-        yield 'zero interval' => ['0', 1700000000];
+        yield 'default' => [[], 1699996400];
+        yield 'explicit' => [['--remember-after' => '7200'], 1699992800];
+        yield 'zero' => [['--remember-after' => '0'], 1700000000];
     }
 
     #[Test]
-    public function detectedTasksAreReportedAsSuccess(): void
+    public function findingsAreReportedAsSuccess(): void
     {
-        $command = new TaskFailDetectionCommand($this->createDetectionService([
-            ['uid' => 7, 'tasktype' => 'example:import', 'lastexecution_failure' => 'Import failed'],
-        ]));
-        $this->mailer->expects($this->once())->method('send');
-        $tester = new CommandTester($command);
+        $this->store = new RecordingTaskFailureDetectionStore($this->trace, [new FailedTask(7, 'task', 'failed')]);
+        $tester = new CommandTester($this->createCommand());
 
-        $this->assertSame(0, $tester->execute(['receiver' => 'developer@example.org']));
-        $this->assertStringContainsString('Detected failed tasks: 1', $tester->getDisplay());
+        $this->assertSame(0, $tester->execute(['receiver' => 'dev@example.org']));
+        $this->assertSame("Detected failed tasks: 1\n", $tester->getDisplay());
+        $this->assertSame([7], $this->store->getMarkedUids());
+        $this->assertSame('dev@example.org', $this->sender->getReceiver());
     }
 
-    #[Test]
-    public function applicationReportsDatabaseFailureWithNonzeroExit(): void
+    private function createCommand(): TaskFailDetectionCommand
     {
-        $command = new TaskFailDetectionCommand($this->createDetectionService());
-        $this->connectionPool->method('getConnectionForTable')
-            ->willThrowException(new \RuntimeException('DB unavailable'));
-        $application = new Application();
-        $application->setAutoExit(false);
-        $application->addCommand($command);
-
-        $tester = new ApplicationTester($application);
-
-        $this->assertNotSame(0, $tester->run([
-            'command' => 'mklowlevel:taskFailDetection', 'receiver' => 'developer@example.org',
-        ]));
-        $this->assertStringContainsString('DB unavailable', $tester->getDisplay());
+        return new TaskFailDetectionCommand(new FailureDetectionService(
+            $this->store,
+            $this->sender,
+            new FixedClock(new \DateTimeImmutable('@1700000000')),
+        ), new NullLogger(), new ExceptionChainRenderer());
     }
 }

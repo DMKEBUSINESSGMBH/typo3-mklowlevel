@@ -16,39 +16,27 @@ declare(strict_types=1);
 namespace DMK\Mklowlevel\Tests\Unit\Command;
 
 use DMK\Mklowlevel\Command\DeleteFromDatabaseCommand;
-use DMK\Mklowlevel\Service\DeleteFromDatabaseService;
-use DMK\Mklowlevel\Tests\Unit\QueryBuilderTestCase;
+use DMK\Mklowlevel\Console\ExceptionChainRenderer;
+use DMK\Mklowlevel\Database\Exception\RecordWriteFailedException;
+use DMK\Mklowlevel\Database\Service\RecordDeletionService;
+use DMK\Mklowlevel\Tests\Unit\Fixture\FixedDeletionFieldProvider;
+use DMK\Mklowlevel\Tests\Unit\Fixture\RecordingRecordWriter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
-use Symfony\Component\Console\Application;
-use Symfony\Component\Console\Tester\ApplicationTester;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Tester\CommandTester;
-use TYPO3\CMS\Core\Database\Connection;
-use TYPO3\CMS\Core\Database\ConnectionPool;
-use TYPO3\CMS\Core\Schema\TcaSchemaFactory;
 
-final class DeleteFromDatabaseCommandTest extends QueryBuilderTestCase
+final class DeleteFromDatabaseCommandTest extends TestCase
 {
-    private ConnectionPool&MockObject $connectionPool;
-
-    private DeleteFromDatabaseCommand $command;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->connectionPool = $this->createMock(ConnectionPool::class);
-        $this->command = new DeleteFromDatabaseCommand(new DeleteFromDatabaseService(
-            $this->connectionPool,
-            $this->createStub(TcaSchemaFactory::class),
-        ));
-    }
-
     #[Test]
     public function definitionPreservesRequiredArgumentsAndNativeDefaults(): void
     {
-        $definition = $this->command->getDefinition();
-        $this->assertSame('mklowlevel:deleteFromDatabase', $this->command->getName());
+        $command = $this->createCommand(new RecordingRecordWriter());
+        $definition = $command->getDefinition();
+        $this->assertSame('mklowlevel:deleteFromDatabase', $command->getName());
         $this->assertTrue($definition->getArgument('table')->isRequired());
         $this->assertTrue($definition->getArgument('where')->isRequired());
         $this->assertNull($definition->getOption('connection')->getDefault());
@@ -57,19 +45,22 @@ final class DeleteFromDatabaseCommandTest extends QueryBuilderTestCase
         $this->assertTrue($definition->getOption('mode')->isValueRequired());
     }
 
-    /** @param array<string, string> $arguments */
+    /** @param array<string, string|null> $arguments */
     #[Test]
     #[DataProvider('invalidInputProvider')]
-    public function invalidInputFailsBeforeResolvingAnyConnection(array $arguments): void
+    public function invalidInputFailsBeforeWriting(array $arguments): void
     {
-        $this->connectionPool->expects($this->never())->method('getConnectionForTable');
-        $this->connectionPool->expects($this->never())->method('getConnectionByName');
-        $this->expectException(\Exception::class);
-
-        (new CommandTester($this->command))->execute($arguments);
+        $writer = new RecordingRecordWriter();
+        $tester = new CommandTester($this->createCommand($writer));
+        try {
+            $tester->execute($arguments);
+            $this->fail('Invalid input must fail.');
+        } catch (ExceptionInterface) {
+            $this->assertSame(0, $writer->getWriteCount());
+        }
     }
 
-    /** @return iterable<string, array{array<string, string>}> */
+    /** @return iterable<string, array{array<string, string|null>}> */
     public static function invalidInputProvider(): iterable
     {
         yield 'missing arguments' => [[]];
@@ -80,18 +71,21 @@ final class DeleteFromDatabaseCommandTest extends QueryBuilderTestCase
         yield 'empty mode' => [['table' => 'tx_example', 'where' => '1 = 1', '--mode' => '']];
         yield 'empty connection' => [['table' => 'tx_example', 'where' => '1 = 1', '--connection' => '']];
         yield 'blank connection' => [['table' => 'tx_example', 'where' => '1 = 1', '--connection' => '  ']];
+        yield 'missing mode value' => [['table' => 'tx_example', 'where' => '1 = 1', '--mode' => null]];
+        yield 'missing connection value' => [['table' => 'tx_example', 'where' => '1 = 1', '--connection' => null]];
     }
 
     #[Test]
     #[DataProvider('affectedRowsProvider')]
     public function completedOperationReportsAffectedRowsIncludingZero(int $affectedRows): void
     {
-        $connection = $this->prepareStatement();
-        $connection->method('executeStatement')->willReturn($affectedRows);
-        $tester = new CommandTester($this->command);
+        $writer = new RecordingRecordWriter($affectedRows);
+        $tester = new CommandTester($this->createCommand($writer));
 
-        $this->assertSame(0, $tester->execute(['table' => 'tx_example', 'where' => 'uid = 3', '--mode' => 'hard']));
-        $this->assertStringContainsString('Affected rows: '.$affectedRows, $tester->getDisplay());
+        $this->assertSame(0, $tester->execute(['table' => 'tx_example', 'where' => 'uid = 3']));
+        $this->assertSame('Affected rows: '.$affectedRows."\n", $tester->getDisplay());
+        $this->assertSame('is_deleted', $writer->getField());
+        $this->assertNull($writer->getConnectionName());
     }
 
     /** @return iterable<string, array{int}> */
@@ -102,29 +96,50 @@ final class DeleteFromDatabaseCommandTest extends QueryBuilderTestCase
     }
 
     #[Test]
-    public function applicationReportsDatabaseFailureWithNonzeroExit(): void
+    public function preservesLiteralConnectionAndRawPredicate(): void
     {
-        $this->prepareStatement()->method('executeStatement')
-            ->willThrowException(new \RuntimeException('Invalid SQL condition'));
-        $application = new Application();
-        $application->setAutoExit(false);
-        $application->addCommand($this->command);
+        $writer = new RecordingRecordWriter();
+        $tester = new CommandTester($this->createCommand($writer));
+        $tester->execute([
+            'table' => 'tx_example', 'where' => ' 1 = 1 ', '--mode' => 'hard', '--connection' => 'null',
+        ]);
 
-        $tester = new ApplicationTester($application);
+        $this->assertSame('null', $writer->getConnectionName());
+        $this->assertSame(' 1 = 1 ', $writer->getWhere());
+        $this->assertSame('tx_example', $writer->getTable());
+        $this->assertNull($writer->getField());
+    }
 
-        $this->assertNotSame(0, $tester->run([
-            'command' => 'mklowlevel:deleteFromDatabase',
-            'table' => 'tx_example', 'where' => 'broken SQL', '--mode' => 'hard',
-        ]));
-        $this->assertStringContainsString('Invalid SQL condition', $tester->getDisplay());
+    #[Test]
+    public function writeFailureIsLoggedOnceAndReturnsNonzero(): void
+    {
+        $exception = new RecordWriteFailedException('tx_example', 'delete', new \RuntimeException('SQL failed'));
+        $writer = new RecordingRecordWriter(error: $exception);
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('error')
+            ->with('Record deletion failed: {reason}', [
+                'reason' => 'Record operation "delete" failed for table "tx_example".'
+                    .' Cause: RuntimeException: SQL failed',
+                'exception' => $exception,
+            ]);
+        $tester = new CommandTester(new DeleteFromDatabaseCommand(
+            new RecordDeletionService($writer, new FixedDeletionFieldProvider()),
+            $logger,
+            new ExceptionChainRenderer(),
+        ));
+
+        $this->assertSame(1, $tester->execute(['table' => 'tx_example', 'where' => 'bad SQL', '--mode' => 'hard']));
+        $this->assertStringContainsString('Record operation', $tester->getDisplay());
+        $this->assertStringContainsString('Cause: RuntimeException: SQL failed', $tester->getDisplay());
         $this->assertStringNotContainsString('Affected rows:', $tester->getDisplay());
     }
 
-    private function prepareStatement(): Connection&MockObject
+    private function createCommand(RecordingRecordWriter $writer): DeleteFromDatabaseCommand
     {
-        $connection = $this->createConnection();
-        $this->connectionPool->method('getConnectionForTable')->willReturn($connection);
-
-        return $connection;
+        return new DeleteFromDatabaseCommand(
+            new RecordDeletionService($writer, new FixedDeletionFieldProvider()),
+            new NullLogger(),
+            new ExceptionChainRenderer(),
+        );
     }
 }

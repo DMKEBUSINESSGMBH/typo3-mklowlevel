@@ -70,7 +70,7 @@ different mechanism.
 
 ```yaml
 DMK\Mklowlevel\Domain\Repository\SubscriptionRepositoryInterface:
-    alias: DMK\Mklowlevel\Persistence\QueryBuilderSubscriptionRepository
+    alias: DMK\Mklowlevel\Persistence\DatabaseSubscriptionRepository
 ```
 
 - Configuration values are injected as typed values (`#[Autowire]`,

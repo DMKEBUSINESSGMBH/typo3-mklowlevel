@@ -15,10 +15,17 @@ declare(strict_types=1);
 
 namespace DMK\Mklowlevel\Command;
 
-use DMK\Mklowlevel\Enum\DeleteMode;
-use DMK\Mklowlevel\Service\DeleteFromDatabaseService;
+use DMK\Mklowlevel\Console\ExceptionChainRenderer;
+use DMK\Mklowlevel\Database\Dto\DeletionRequest;
+use DMK\Mklowlevel\Database\Enum\DeleteMode;
+use DMK\Mklowlevel\Database\Exception\DeletionFieldUnavailableException;
+use DMK\Mklowlevel\Database\Exception\RecordWriteFailedException;
+use DMK\Mklowlevel\Database\Service\RecordDeletionService;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidArgumentException;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -43,8 +50,11 @@ use Symfony\Component\Console\Output\OutputInterface;
 )]
 final class DeleteFromDatabaseCommand extends Command
 {
-    public function __construct(private readonly DeleteFromDatabaseService $deletionService)
-    {
+    public function __construct(
+        private readonly RecordDeletionService $deletionService,
+        private readonly LoggerInterface $logger,
+        private readonly ExceptionChainRenderer $errorRenderer,
+    ) {
         parent::__construct();
     }
 
@@ -53,31 +63,66 @@ final class DeleteFromDatabaseCommand extends Command
         $this->addArgument('table', InputArgument::REQUIRED, 'Database table to modify.')
             ->addArgument('where', InputArgument::REQUIRED, 'Raw SQL predicate in the selected database dialect.')
             ->addOption('connection', null, InputOption::VALUE_REQUIRED, 'Override the table-mapped connection.')
-            ->addOption('mode', null, InputOption::VALUE_REQUIRED, 'Deletion mode: disable, soft or hard.', 'soft');
+            ->addOption(
+                'mode',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Deletion mode: disable, soft or hard.',
+                DeletionRequest::DEFAULT_MODE->value,
+            );
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $table = (string) $input->getArgument('table');
-        $where = (string) $input->getArgument('where');
-        $connectionName = $input->getOption('connection');
-        $mode = DeleteMode::tryFrom((string) $input->getOption('mode'));
+        $request = $this->createDeletionRequest($input);
+        try {
+            $result = $this->deletionService->execute($request);
+        } catch (DeletionFieldUnavailableException|RecordWriteFailedException $exception) {
+            $reason = $this->errorRenderer->getText($exception);
+            $this->logger->error('Record deletion failed: {reason}', ['reason' => $reason, 'exception' => $exception]);
+            $output->writeln('<error>'.OutputFormatter::escape($reason).'</error>');
 
-        if ('' === trim($table) || '' === trim($where)) {
-            throw new \InvalidArgumentException('Arguments table and where must not be blank.');
+            return Command::FAILURE;
         }
 
-        if (null !== $connectionName && (!is_string($connectionName) || '' === trim($connectionName))) {
-            throw new \InvalidArgumentException('Option --connection requires a nonempty connection name.');
-        }
-
-        if (null === $mode) {
-            throw new \InvalidArgumentException('Option --mode must be disable, soft or hard.');
-        }
-
-        $affectedRows = $this->deletionService->execute($table, $where, $connectionName, $mode);
-        $output->writeln(sprintf('Affected rows: %d', $affectedRows));
+        $output->writeln(sprintf('Affected rows: %d', $result->getAffectedRows()));
 
         return Command::SUCCESS;
+    }
+
+    private function createDeletionRequest(InputInterface $input): DeletionRequest
+    {
+        $table = (string) $input->getArgument('table');
+        $where = (string) $input->getArgument('where');
+        if ('' === trim($table) || '' === trim($where)) {
+            throw new InvalidArgumentException('Arguments table and where must not be blank.');
+        }
+
+        return new DeletionRequest(
+            $table,
+            $where,
+            connectionName: $this->getConnectionName($input),
+            mode: $this->getMode($input),
+        );
+    }
+
+    private function getConnectionName(InputInterface $input): ?string
+    {
+        $connectionName = $input->getOption('connection');
+        if (null !== $connectionName && (!is_string($connectionName) || '' === trim($connectionName))) {
+            throw new InvalidArgumentException('Option --connection requires a nonempty connection name.');
+        }
+
+        return $connectionName;
+    }
+
+    private function getMode(InputInterface $input): DeleteMode
+    {
+        $mode = DeleteMode::tryFrom((string) $input->getOption('mode'));
+        if (null === $mode) {
+            throw new InvalidArgumentException('Option --mode must be disable, soft or hard.');
+        }
+
+        return $mode;
     }
 }

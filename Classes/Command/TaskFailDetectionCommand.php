@@ -15,9 +15,16 @@ declare(strict_types=1);
 
 namespace DMK\Mklowlevel\Command;
 
-use DMK\Mklowlevel\Service\TaskFailDetectionService;
+use DMK\Mklowlevel\Console\ExceptionChainRenderer;
+use DMK\Mklowlevel\Scheduler\Dto\FailureDetectionRequest;
+use DMK\Mklowlevel\Scheduler\Exception\DetectionStoreFailedException;
+use DMK\Mklowlevel\Scheduler\Exception\NotificationDeliveryFailedException;
+use DMK\Mklowlevel\Scheduler\Service\FailureDetectionService;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidArgumentException;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -40,8 +47,11 @@ use Symfony\Component\Console\Output\OutputInterface;
 )]
 final class TaskFailDetectionCommand extends Command
 {
-    public function __construct(private readonly TaskFailDetectionService $detectionService)
-    {
+    public function __construct(
+        private readonly FailureDetectionService $detectionService,
+        private readonly LoggerInterface $logger,
+        private readonly ExceptionChainRenderer $errorRenderer,
+    ) {
         parent::__construct();
     }
 
@@ -53,26 +63,52 @@ final class TaskFailDetectionCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Reminder interval in seconds (nonnegative integer).',
-                '3600',
+                (string) FailureDetectionRequest::DEFAULT_REMEMBER_AFTER,
             );
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $receiver = (string) $input->getArgument('receiver');
-        if (false === filter_var($receiver, FILTER_VALIDATE_EMAIL)) {
-            throw new \InvalidArgumentException('Argument receiver must be one valid email address.');
+        $request = $this->createFailureDetectionRequest($input);
+        try {
+            $result = $this->detectionService->execute($request);
+        } catch (DetectionStoreFailedException|NotificationDeliveryFailedException $exception) {
+            $reason = $this->errorRenderer->getText($exception);
+            $this->logger->error(
+                'Scheduler failure detection failed: {reason}',
+                ['reason' => $reason, 'exception' => $exception],
+            );
+            $output->writeln('<error>'.OutputFormatter::escape($reason).'</error>');
+
+            return Command::FAILURE;
         }
 
-        $interval = (string) $input->getOption('remember-after');
-        $rememberAfter = filter_var($interval, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
-        if (false === $rememberAfter) {
-            throw new \InvalidArgumentException('Option --remember-after must be a nonnegative integer in seconds.');
-        }
-
-        $count = $this->detectionService->execute($receiver, $rememberAfter);
-        $output->writeln(sprintf('Detected failed tasks: %d', $count));
+        $output->writeln(sprintf('Detected failed tasks: %d', $result->getDetectedTaskCount()));
 
         return Command::SUCCESS;
+    }
+
+    private function createFailureDetectionRequest(InputInterface $input): FailureDetectionRequest
+    {
+        $receiver = (string) $input->getArgument('receiver');
+        if (false === filter_var($receiver, FILTER_VALIDATE_EMAIL)) {
+            throw new InvalidArgumentException('Argument receiver must be one valid email address.');
+        }
+
+        return new FailureDetectionRequest($receiver, rememberAfter: $this->getReminderInterval($input));
+    }
+
+    private function getReminderInterval(InputInterface $input): int
+    {
+        $rememberAfter = filter_var(
+            (string) $input->getOption('remember-after'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 0]],
+        );
+        if (false === $rememberAfter) {
+            throw new InvalidArgumentException('Option --remember-after must be a nonnegative integer in seconds.');
+        }
+
+        return $rememberAfter;
     }
 }

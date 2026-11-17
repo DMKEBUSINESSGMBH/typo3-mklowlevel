@@ -15,9 +15,16 @@ declare(strict_types=1);
 
 namespace DMK\Mklowlevel\Command;
 
-use DMK\Mklowlevel\Service\TaskFreezeDetectionService;
+use DMK\Mklowlevel\Console\ExceptionChainRenderer;
+use DMK\Mklowlevel\Scheduler\Dto\FreezeDetectionRequest;
+use DMK\Mklowlevel\Scheduler\Exception\DetectionStoreFailedException;
+use DMK\Mklowlevel\Scheduler\Exception\NotificationDeliveryFailedException;
+use DMK\Mklowlevel\Scheduler\Service\FreezeDetectionService;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidArgumentException;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -41,8 +48,11 @@ use Symfony\Component\Console\Output\OutputInterface;
 )]
 final class TaskFreezeDetectionCommand extends Command
 {
-    public function __construct(private readonly TaskFreezeDetectionService $detectionService)
-    {
+    public function __construct(
+        private readonly FreezeDetectionService $detectionService,
+        private readonly LoggerInterface $logger,
+        private readonly ExceptionChainRenderer $errorRenderer,
+    ) {
         parent::__construct();
     }
 
@@ -54,45 +64,77 @@ final class TaskFreezeDetectionCommand extends Command
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Maximum task runtime in seconds (integer, at least 10).',
-                '90',
+                (string) FreezeDetectionRequest::DEFAULT_THRESHOLD,
             )
             ->addOption(
                 'rememberAfter',
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Reminder interval in seconds (nonnegative integer).',
-                '3600',
+                (string) FreezeDetectionRequest::DEFAULT_REMEMBER_AFTER,
             );
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $receiver = (string) $input->getArgument('receiver');
-        if (false === filter_var($receiver, FILTER_VALIDATE_EMAIL)) {
-            throw new \InvalidArgumentException('Argument receiver must be one valid email address.');
+        $request = $this->createFreezeDetectionRequest($input);
+        try {
+            $result = $this->detectionService->execute($request);
+        } catch (DetectionStoreFailedException|NotificationDeliveryFailedException $exception) {
+            $reason = $this->errorRenderer->getText($exception);
+            $this->logger->error(
+                'Scheduler freeze detection failed: {reason}',
+                ['reason' => $reason, 'exception' => $exception],
+            );
+            $output->writeln('<error>'.OutputFormatter::escape($reason).'</error>');
+
+            return Command::FAILURE;
         }
 
+        $output->writeln(sprintf('Detected frozen tasks: %d', $result->getDetectedTaskCount()));
+
+        return Command::SUCCESS;
+    }
+
+    private function createFreezeDetectionRequest(InputInterface $input): FreezeDetectionRequest
+    {
+        $receiver = (string) $input->getArgument('receiver');
+        if (false === filter_var($receiver, FILTER_VALIDATE_EMAIL)) {
+            throw new InvalidArgumentException('Argument receiver must be one valid email address.');
+        }
+
+        return new FreezeDetectionRequest(
+            $receiver,
+            threshold: $this->getThreshold($input),
+            rememberAfter: $this->getReminderInterval($input),
+        );
+    }
+
+    private function getThreshold(InputInterface $input): int
+    {
         $threshold = filter_var(
             (string) $input->getOption('threshold'),
             FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 10]],
         );
         if (false === $threshold) {
-            throw new \InvalidArgumentException('Option --threshold must be an integer of at least 10 seconds.');
+            throw new InvalidArgumentException('Option --threshold must be an integer of at least 10 seconds.');
         }
 
+        return $threshold;
+    }
+
+    private function getReminderInterval(InputInterface $input): int
+    {
         $rememberAfter = filter_var(
             (string) $input->getOption('rememberAfter'),
             FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 0]],
         );
         if (false === $rememberAfter) {
-            throw new \InvalidArgumentException('Option --rememberAfter must be a nonnegative integer in seconds.');
+            throw new InvalidArgumentException('Option --rememberAfter must be a nonnegative integer in seconds.');
         }
 
-        $count = $this->detectionService->execute($receiver, $threshold, $rememberAfter);
-        $output->writeln(sprintf('Detected frozen tasks: %d', $count));
-
-        return Command::SUCCESS;
+        return $rememberAfter;
     }
 }

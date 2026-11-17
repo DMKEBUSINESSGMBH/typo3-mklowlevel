@@ -146,7 +146,7 @@ Classes/
 ├── Mail/
 │   └── MailerExpirationNoticeSender.php
 ├── Persistence/
-│   ├── QueryBuilderSubscriptionRepository.php
+│   ├── DatabaseSubscriptionRepository.php
 │   └── SubscriptionRowMapper.php
 └── Subscription/
     ├── Dto/ExpirationReport.php
@@ -193,7 +193,7 @@ final class ExpirationService
 The adapter implements the repository interface and delegates mapping:
 
 ```php
-final class QueryBuilderSubscriptionRepository implements SubscriptionRepositoryInterface
+final class DatabaseSubscriptionRepository implements SubscriptionRepositoryInterface
 {
     private const TABLE = 'tx_mklowlevel_subscription';
 
