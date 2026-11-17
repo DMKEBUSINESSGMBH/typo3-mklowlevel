@@ -42,6 +42,23 @@ Reports failed Scheduler tasks by plain-text email, including task identifiers a
 | --- | --- | --- |
 | `--remember-after=SECONDS` | `3600` | Reminder interval in seconds; nonnegative integer |
 
+## mklowlevel:taskFreezeDetection
+
+Reports possibly frozen Scheduler tasks by plain-text email.
+
+### Arguments
+
+| Argument | Description |
+| --- | --- |
+| `receiver` | Required recipient email address |
+
+### Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--threshold=SECONDS` | `90` | Maximum task runtime in seconds; integer of at least `10` |
+| `--rememberAfter=SECONDS` | `3600` | Reminder interval in seconds; nonnegative integer |
+
 ## Development
 
 This Extension is developed with [OpenSpec](https://openspec.dev/), 
