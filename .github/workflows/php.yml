@@ -1,0 +1,87 @@
+name: PHP checks
+
+on:
+    push:
+    pull_request:
+    workflow_dispatch:
+    schedule:
+        -
+            cron: '30 6 * * 1'
+
+permissions:
+    contents: read
+
+jobs:
+    php-lint:
+        runs-on: ubuntu-latest
+        strategy:
+            matrix:
+                php: &versions [ '8.2', '8.3', '8.4', '8.5' ]
+        steps:
+            - &checkout
+                uses: actions/checkout@v4
+            - &php
+                uses: shivammathur/setup-php@v2
+                with:
+                    php-version: ${{ matrix.php }}
+                    extensions: intl, mbstring, json, zip, curl
+                    tools: composer:v2
+                    coverage: none
+            - &validate
+                run: composer validate --strict
+            - &cache-dir
+                id: composer-cache
+                run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+            - &cache
+                uses: actions/cache@v4
+                with:
+                    path: ${{ steps.composer-cache.outputs.dir }}
+                    key: composer-${{ runner.os }}-${{ matrix.php }}-${{ hashFiles('composer.json') }}
+            - &install
+                run: composer install --no-interaction --prefer-dist --no-progress
+            - &platform
+                run: composer check-platform-reqs
+            -
+                run: composer lint
+
+    php-qs:
+        needs: php-lint
+        runs-on: ubuntu-latest
+        strategy:
+            matrix:
+                php: *versions
+                command:
+                    - test:phpcs
+                    - test:linelength
+                    - test:rector
+                    - test:phpcompatibility
+                    - test:phpmd
+                    - test:phpstan
+        steps:
+            - *checkout
+            - *php
+            - *validate
+            - *cache-dir
+            - *cache
+            - *install
+            - *platform
+            -
+                run: composer ${{ matrix.command }}
+
+    php-unit:
+        needs: php-qs
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                php: *versions
+        steps:
+            - *checkout
+            - *php
+            - *validate
+            - *cache-dir
+            - *cache
+            - *install
+            - *platform
+            -
+                run: composer test:phpunit

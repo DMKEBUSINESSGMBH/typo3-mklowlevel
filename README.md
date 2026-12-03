@@ -77,6 +77,11 @@ See [The loop at a glance](https://openspec.dev/docs/quickstart#the-loop-at-a-gl
 To run the quality assurance tools, call `c runqa`.
 
 
+Rector is limited to `2.8.*` because `ssch/typo3-rector` 3.17.0 uses a
+class missing from Rector 2.9.2. When a newer release of
+`ssch/typo3-rector` is available, restore `^2.8` and verify
+`composer test:rector` across the supported PHP versions.
+
 ### Application services
 
 `Database\Service\RecordDeletionService` replaces
