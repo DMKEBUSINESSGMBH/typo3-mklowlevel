@@ -30,6 +30,7 @@
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95",
         "php-parallel-lint/php-parallel-lint": "^1.4",
+        "phpcompatibility/php-compatibility": "^10.0@alpha",
         "phpmd/phpmd": "^3.0",
         "phpstan/phpstan": "^2.3",
         "phpstan/phpstan-phpunit": "^2.1",
@@ -58,6 +59,7 @@
             "php": "8.2.0"
         },
         "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true,
             "typo3/class-alias-loader": true,
             "typo3/cms-composer-installers": true
         }
@@ -95,6 +97,9 @@
         "test:linelength": [
             "@php .Build/bin/phpcs --standard=phpcs-linelength.xml"
         ],
+        "test:phpcompatibility": [
+            "@php .Build/bin/phpcs --standard=PHPCompatibility --runtime-set testVersion 8.2-8.5 --extensions=php Classes Configuration Tests .php-cs-fixer.php .php-cs-fixer-risky.php ext_emconf.php phpunit-bootstrap.php rector.php"
+        ],
         "test:phpmd": [
             "@php .Build/bin/phpmd analyze Classes Configuration Tests phpunit-bootstrap.php rector.php --format text --ruleset phpmd.xml --cache --cache-file .Build/var/phpmd.cache"
         ],
@@ -114,6 +119,7 @@
         "test": [
             "@test:phpcs",
             "@test:linelength",
+            "@test:phpcompatibility",
             "@test:phpmd",
             "@test:phpstan",
             "@test:phpunit",
