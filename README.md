@@ -15,20 +15,22 @@ at process start.
 
 ## mklowlevel:deleteFromDatabase
 
-Disables, marks as deleted or permanently deletes database records matching an SQL condition.
+Disables, marks as deleted or permanently deletes matching records. On the CLI,
+pass a table and SQL predicate together or select a configured [delete set](#delete-sets).
 
 ### Arguments
 
 | Argument | Description |
 | --- | --- |
-| `table` | Required database table name |
-| `where` | Required SQL condition; quote for the shell |
+| `table` | CLI only. Table to target when using a free SQL predicate |
+| `where` | CLI only. SQL predicate for that table, quoted for the shell |
 
 ### Options
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `--connection=NAME` | PHP `null` | Database connection; omitted: TYPO3 table mapping or `Default` |
+| `--delete-set=NAME` | PHP `null` | Set name. Required in the Scheduler |
+| `--connection=NAME` | PHP `null` | Override the table's mapped connection |
 | `--mode=MODE` | `soft` | `disable`, `soft`, `hard` |
 
 ## mklowlevel:taskFailDetection
@@ -63,6 +65,26 @@ Reports possibly frozen Scheduler tasks by plain-text email.
 | --- | --- | --- |
 | `--threshold=SECONDS` | `90` | Maximum task runtime in seconds; integer of at least `10` |
 | `--rememberAfter=SECONDS` | `3600` | Reminder interval in seconds; nonnegative integer |
+
+## Delete sets
+
+In the project's deployment-managed `config/system/additional.php`, assign
+the entire map of set names to `[table, where]` pairs. Assign `[]` if the
+project offers no sets. TYPO3 loads this file after `settings.php`, so the
+deployment controls every effective entry.
+
+```php
+$GLOBALS['TYPO3_CONF_VARS']['EXTENSIONS']['mklowlevel']['deleteSets'] = [
+    'expired-signups' => ['tx_example_signup', 'confirmed = 0 AND crdate < DATE_SUB(NOW(), INTERVAL 7 DAY)'],
+];
+```
+
+Use the same name on the CLI, for example
+`vendor/bin/typo3 mklowlevel:deleteFromDatabase --delete-set=expired-signups`.
+To migrate a Scheduler task, deploy its set, enter the name under
+`--delete-set` and clear both `table` and `where`. Keep its schedule, mode and
+connection. A task with free arguments fails before writing, including when
+cron runs it. The Scheduler resolves the set at each run.
 
 ## Development
 

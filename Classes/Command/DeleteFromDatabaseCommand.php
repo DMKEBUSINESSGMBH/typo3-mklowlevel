@@ -15,16 +15,16 @@ declare(strict_types=1);
 
 namespace DMK\Mklowlevel\Command;
 
+use DMK\Mklowlevel\Console\DeletionCommandInput;
 use DMK\Mklowlevel\Console\ExceptionChainRenderer;
 use DMK\Mklowlevel\Database\Dto\DeletionRequest;
-use DMK\Mklowlevel\Database\Enum\DeleteMode;
+use DMK\Mklowlevel\Database\Exception\DeleteSetUnavailableException;
 use DMK\Mklowlevel\Database\Exception\DeletionFieldUnavailableException;
 use DMK\Mklowlevel\Database\Exception\RecordWriteFailedException;
 use DMK\Mklowlevel\Database\Service\RecordDeletionService;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Exception\InvalidArgumentException;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
@@ -36,10 +36,14 @@ use Symfony\Component\Console\Output\OutputInterface;
     description: 'Disable or delete records matching a SQL condition.',
     help: <<<'HELP'
         mklowlevel:deleteFromDatabase tt_content "pid = 42" [--connection=NAME] [--mode=soft]
+        mklowlevel:deleteFromDatabase --delete-set=expired-signups [--connection=NAME] [--mode=soft]
+
+        On the CLI, supply either a table and SQL predicate or a configured delete set.
+        Scheduler tasks require --delete-set. Clear both positional fields in existing tasks.
 
         Without --connection, TYPO3 selects the connection mapped to the table (or Default).
         Its default is PHP null; --connection=null selects a connection literally named null.
-        The default mode is soft. Both options require a value when supplied.
+        The default mode is soft. All options require a value when supplied.
 
         disable sets TCA ctrl.enablecolumns.disabled to 1; soft sets ctrl.delete to 1.
         Both modes require usable TCA configuration. hard directly deletes records without TCA.
@@ -52,6 +56,7 @@ final class DeleteFromDatabaseCommand extends Command
 {
     public function __construct(
         private readonly RecordDeletionService $deletionService,
+        private readonly DeletionCommandInput $commandInput,
         private readonly LoggerInterface $logger,
         private readonly ExceptionChainRenderer $errorRenderer,
     ) {
@@ -60,8 +65,10 @@ final class DeleteFromDatabaseCommand extends Command
 
     protected function configure(): void
     {
-        $this->addArgument('table', InputArgument::REQUIRED, 'Database table to modify.')
-            ->addArgument('where', InputArgument::REQUIRED, 'Raw SQL predicate in the selected database dialect.')
+        $cliHint = 'CLI only. Use --delete-set in the Scheduler.';
+        $this->addArgument('table', InputArgument::OPTIONAL, 'Database table. '.$cliHint)
+            ->addArgument('where', InputArgument::OPTIONAL, 'SQL predicate. '.$cliHint)
+            ->addOption('delete-set', null, InputOption::VALUE_REQUIRED, 'Name of the configured table and SQL pair.')
             ->addOption('connection', null, InputOption::VALUE_REQUIRED, 'Override the table-mapped connection.')
             ->addOption(
                 'mode',
@@ -74,12 +81,12 @@ final class DeleteFromDatabaseCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $request = $this->createDeletionRequest($input);
         try {
+            $request = $this->commandInput->getDeletionRequest($input);
             $result = $this->deletionService->execute($request);
-        } catch (DeletionFieldUnavailableException|RecordWriteFailedException $exception) {
-            $reason = $this->errorRenderer->getText($exception);
-            $this->logger->error('Record deletion failed: {reason}', ['reason' => $reason, 'exception' => $exception]);
+        } catch (DeleteSetUnavailableException|DeletionFieldUnavailableException|RecordWriteFailedException $error) {
+            $reason = $this->errorRenderer->getText($error);
+            $this->logger->error('Record deletion failed: {reason}', ['reason' => $reason, 'exception' => $error]);
             $output->writeln('<error>'.OutputFormatter::escape($reason).'</error>');
 
             return Command::FAILURE;
@@ -88,41 +95,5 @@ final class DeleteFromDatabaseCommand extends Command
         $output->writeln(sprintf('Affected rows: %d', $result->getAffectedRows()));
 
         return Command::SUCCESS;
-    }
-
-    private function createDeletionRequest(InputInterface $input): DeletionRequest
-    {
-        $table = (string) $input->getArgument('table');
-        $where = (string) $input->getArgument('where');
-        if ('' === trim($table) || '' === trim($where)) {
-            throw new InvalidArgumentException('Arguments table and where must not be blank.');
-        }
-
-        return new DeletionRequest(
-            $table,
-            $where,
-            connectionName: $this->getConnectionName($input),
-            mode: $this->getMode($input),
-        );
-    }
-
-    private function getConnectionName(InputInterface $input): ?string
-    {
-        $connectionName = $input->getOption('connection');
-        if (null !== $connectionName && (!is_string($connectionName) || '' === trim($connectionName))) {
-            throw new InvalidArgumentException('Option --connection requires a nonempty connection name.');
-        }
-
-        return $connectionName;
-    }
-
-    private function getMode(InputInterface $input): DeleteMode
-    {
-        $mode = DeleteMode::tryFrom((string) $input->getOption('mode'));
-        if (null === $mode) {
-            throw new InvalidArgumentException('Option --mode must be disable, soft or hard.');
-        }
-
-        return $mode;
     }
 }

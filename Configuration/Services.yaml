@@ -19,6 +19,9 @@ services:
   DMK\Mklowlevel\Database\Service\DeletionFieldProviderInterface:
     alias: DMK\Mklowlevel\Configuration\TcaDeletionFieldProvider
 
+  DMK\Mklowlevel\Database\Service\DeleteSetProviderInterface:
+    alias: DMK\Mklowlevel\Configuration\ConfiguredDeleteSetProvider
+
   DMK\Mklowlevel\Scheduler\Service\FailureNotificationSenderInterface:
     alias: DMK\Mklowlevel\Mail\MailerFailureNotificationSender
 

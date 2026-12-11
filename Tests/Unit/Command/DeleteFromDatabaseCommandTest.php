@@ -15,64 +15,70 @@ declare(strict_types=1);
 
 namespace DMK\Mklowlevel\Tests\Unit\Command;
 
-use DMK\Mklowlevel\Command\DeleteFromDatabaseCommand;
-use DMK\Mklowlevel\Console\ExceptionChainRenderer;
 use DMK\Mklowlevel\Database\Exception\RecordWriteFailedException;
-use DMK\Mklowlevel\Database\Service\RecordDeletionService;
-use DMK\Mklowlevel\Tests\Unit\Fixture\FixedDeletionFieldProvider;
+use DMK\Mklowlevel\Tests\Unit\Fixture\CreatesDeletionCommand;
 use DMK\Mklowlevel\Tests\Unit\Fixture\RecordingRecordWriter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use Symfony\Component\Console\Exception\ExceptionInterface;
-use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 
 final class DeleteFromDatabaseCommandTest extends TestCase
 {
+    use CreatesDeletionCommand;
+
     #[Test]
-    public function definitionPreservesRequiredArgumentsAndNativeDefaults(): void
+    public function definitionExposesOptionalArgumentsAndNativeDefaults(): void
     {
         $command = $this->createCommand(new RecordingRecordWriter());
         $definition = $command->getDefinition();
         $this->assertSame('mklowlevel:deleteFromDatabase', $command->getName());
-        $this->assertTrue($definition->getArgument('table')->isRequired());
-        $this->assertTrue($definition->getArgument('where')->isRequired());
+        $this->assertFalse($definition->getArgument('table')->isRequired());
+        $this->assertFalse($definition->getArgument('where')->isRequired());
+        $this->assertStringContainsString('CLI only', $definition->getArgument('table')->getDescription());
+        $this->assertStringContainsString('CLI only', $definition->getArgument('where')->getDescription());
+        $this->assertNull($definition->getOption('delete-set')->getDefault());
+        $this->assertTrue($definition->getOption('delete-set')->isValueRequired());
         $this->assertNull($definition->getOption('connection')->getDefault());
         $this->assertSame('soft', $definition->getOption('mode')->getDefault());
         $this->assertTrue($definition->getOption('connection')->isValueRequired());
         $this->assertTrue($definition->getOption('mode')->isValueRequired());
     }
 
-    /** @param array<string, string|null> $arguments */
+    /** @param list<string> $arguments */
     #[Test]
     #[DataProvider('invalidInputProvider')]
     public function invalidInputFailsBeforeWriting(array $arguments): void
     {
         $writer = new RecordingRecordWriter();
-        $tester = new CommandTester($this->createCommand($writer));
         try {
-            $tester->execute($arguments);
+            $this->createCommand($writer)->run(new ArgvInput(['typo3', ...$arguments]), new BufferedOutput());
             $this->fail('Invalid input must fail.');
         } catch (ExceptionInterface) {
             $this->assertSame(0, $writer->getWriteCount());
         }
     }
 
-    /** @return iterable<string, array{array<string, string|null>}> */
+    /** @return iterable<string, array{list<string>}> */
     public static function invalidInputProvider(): iterable
     {
         yield 'missing arguments' => [[]];
-        yield 'missing predicate' => [['table' => 'tx_example']];
-        yield 'blank table' => [['table' => '  ', 'where' => '1 = 1']];
-        yield 'blank predicate' => [['table' => 'tx_example', 'where' => " \t "]];
-        yield 'invalid mode' => [['table' => 'tx_example', 'where' => '1 = 1', '--mode' => 'remove']];
-        yield 'empty mode' => [['table' => 'tx_example', 'where' => '1 = 1', '--mode' => '']];
-        yield 'empty connection' => [['table' => 'tx_example', 'where' => '1 = 1', '--connection' => '']];
-        yield 'blank connection' => [['table' => 'tx_example', 'where' => '1 = 1', '--connection' => '  ']];
-        yield 'missing mode value' => [['table' => 'tx_example', 'where' => '1 = 1', '--mode' => null]];
-        yield 'missing connection value' => [['table' => 'tx_example', 'where' => '1 = 1', '--connection' => null]];
+        yield 'missing predicate' => [['tx_example']];
+        yield 'blank table' => [['  ', '1 = 1']];
+        yield 'blank predicate' => [['tx_example', " \t "]];
+        yield 'invalid mode' => [['tx_example', '1 = 1', '--mode=remove']];
+        yield 'empty mode' => [['tx_example', '1 = 1', '--mode=']];
+        yield 'empty connection' => [['tx_example', '1 = 1', '--connection=']];
+        yield 'blank connection' => [['tx_example', '1 = 1', '--connection=  ']];
+        yield 'missing mode value' => [['tx_example', '1 = 1', '--mode']];
+        yield 'missing connection value' => [['tx_example', '1 = 1', '--connection']];
+        yield 'set with table' => [['tx_example', '--delete-set=news']];
+        yield 'set with where' => [['', 'pid = 42', '--delete-set=news']];
+        yield 'empty set name with positional pair' => [['tx_example', '1 = 1', '--delete-set=']];
+        yield 'missing set name' => [['--delete-set']];
     }
 
     #[Test]
@@ -80,10 +86,11 @@ final class DeleteFromDatabaseCommandTest extends TestCase
     public function completedOperationReportsAffectedRowsIncludingZero(int $affectedRows): void
     {
         $writer = new RecordingRecordWriter($affectedRows);
-        $tester = new CommandTester($this->createCommand($writer));
+        $output = new BufferedOutput();
+        $input = new ArgvInput(['typo3', 'tx_example', 'uid = 3']);
 
-        $this->assertSame(0, $tester->execute(['table' => 'tx_example', 'where' => 'uid = 3']));
-        $this->assertSame('Affected rows: '.$affectedRows."\n", $tester->getDisplay());
+        $this->assertSame(0, $this->createCommand($writer)->run($input, $output));
+        $this->assertSame('Affected rows: '.$affectedRows."\n", $output->fetch());
         $this->assertSame('is_deleted', $writer->getField());
         $this->assertNull($writer->getConnectionName());
     }
@@ -99,10 +106,9 @@ final class DeleteFromDatabaseCommandTest extends TestCase
     public function preservesLiteralConnectionAndRawPredicate(): void
     {
         $writer = new RecordingRecordWriter();
-        $tester = new CommandTester($this->createCommand($writer));
-        $tester->execute([
-            'table' => 'tx_example', 'where' => ' 1 = 1 ', '--mode' => 'hard', '--connection' => 'null',
-        ]);
+        $input = new ArgvInput(['typo3', 'tx_example', ' 1 = 1 ', '--mode=hard', '--connection=null']);
+        $input->setInteractive(false);
+        $this->assertSame(0, $this->createCommand($writer)->run($input, new BufferedOutput()));
 
         $this->assertSame('null', $writer->getConnectionName());
         $this->assertSame(' 1 = 1 ', $writer->getWhere());
@@ -122,24 +128,12 @@ final class DeleteFromDatabaseCommandTest extends TestCase
                     .' Cause: RuntimeException: SQL failed',
                 'exception' => $exception,
             ]);
-        $tester = new CommandTester(new DeleteFromDatabaseCommand(
-            new RecordDeletionService($writer, new FixedDeletionFieldProvider()),
-            $logger,
-            new ExceptionChainRenderer(),
-        ));
-
-        $this->assertSame(1, $tester->execute(['table' => 'tx_example', 'where' => 'bad SQL', '--mode' => 'hard']));
-        $this->assertStringContainsString('Record operation', $tester->getDisplay());
-        $this->assertStringContainsString('Cause: RuntimeException: SQL failed', $tester->getDisplay());
-        $this->assertStringNotContainsString('Affected rows:', $tester->getDisplay());
-    }
-
-    private function createCommand(RecordingRecordWriter $writer): DeleteFromDatabaseCommand
-    {
-        return new DeleteFromDatabaseCommand(
-            new RecordDeletionService($writer, new FixedDeletionFieldProvider()),
-            new NullLogger(),
-            new ExceptionChainRenderer(),
-        );
+        $command = $this->createCommand($writer, $logger);
+        $output = new BufferedOutput();
+        $this->assertSame(1, $command->run(new ArgvInput(['typo3', 'tx_example', 'bad SQL', '--mode=hard']), $output));
+        $display = $output->fetch();
+        $this->assertStringContainsString('Record operation', $display);
+        $this->assertStringContainsString('Cause: RuntimeException: SQL failed', $display);
+        $this->assertStringNotContainsString('Affected rows:', $display);
     }
 }
