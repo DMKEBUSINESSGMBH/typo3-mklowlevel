@@ -30,5 +30,7 @@ jobs:
                 run: |
                     : "${TYPO3_API_TOKEN:?Missing TER upload token}"
                     version="${GITHUB_REF_NAME#v}"
+                    git archive --format=zip --prefix=mklowlevel/ --output="$RUNNER_TEMP/mklowlevel.zip" HEAD
                     "$(composer global config bin-dir --absolute)/tailor" ter:publish \
-                      "$version" --comment="Release $version" --no-interaction
+                      "$version" --artefact="$RUNNER_TEMP/mklowlevel.zip" \
+                        --comment="Release $version" --no-interaction

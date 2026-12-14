@@ -1,5 +1,12 @@
 # MK Lowlevel
 
+![TYPO3 compatibility](https://img.shields.io/badge/TYPO3-14.3-orange?maxAge=3600&style=flat-square&logo=typo3)
+[![Latest Stable Version](https://img.shields.io/packagist/v/dmk/mklowlevel.svg?maxAge=3600&style=flat-square&logo=composer)](https://packagist.org/packages/dmk/mklowlevel)
+[![Total Downloads](https://img.shields.io/packagist/dt/dmk/mklowlevel.svg?maxAge=3600&style=flat-square)](https://packagist.org/packages/dmk/mklowlevel)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/DMKEBUSINESSGMBH/typo3-mklowlevel/php.yml?maxAge=3600&style=flat-square&logo=github-actions)](https://github.com/DMKEBUSINESSGMBH/typo3-mklowlevel/actions/workflows/php.yml)
+[![License](https://img.shields.io/packagist/l/dmk/mklowlevel.svg?maxAge=3600&style=flat-square&logo=gnu)](https://packagist.org/packages/dmk/mklowlevel)
+
+
 `mklowlevel` is a collection of maintenance commands for TYPO3 CMS.
 
 ## Requirements
@@ -12,6 +19,15 @@ TYPO3 14.3.6 is the first release that provides
 `TYPO3\CMS\Core\Clock\RequestClock`. The Scheduler detection commands use
 this PSR-20 clock so that one run reads a single, consistent timestamp taken
 at process start.
+
+### Installation
+Install TYPO3 via composer.
+Maybe you can use our [TYPO3-Composer-Webroot Project](https://github.com/DMKEBUSINESSGMBH/typo3-composer-webroot)
+
+From project root you need to run
+```bash
+composer req "dmk/mklowlevel"
+```
 
 ## mklowlevel:deleteFromDatabase
 
@@ -97,12 +113,6 @@ With OpenSpec, changes must be integrated by following the same five steps each 
 See [The loop at a glance](https://openspec.dev/docs/quickstart#the-loop-at-a-glance).
 
 To run the quality assurance tools, call `c runqa`.
-
-
-Rector is limited to `2.8.*` because `ssch/typo3-rector` 3.17.0 uses a
-class missing from Rector 2.9.2. When a newer release of
-`ssch/typo3-rector` is available, restore `^2.8` and verify
-`composer test:rector` across the supported PHP versions.
 
 ### Application services
 

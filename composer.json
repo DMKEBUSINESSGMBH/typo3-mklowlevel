@@ -67,7 +67,7 @@
     "extra": {
         "typo3/cms": {
             "extension-key": "mklowlevel",
-            "version": "0.1.0",
+            "version": "14.0.0",
             "web-dir": ".Build/public",
             "Package": {
                 "providesPackages": {}
